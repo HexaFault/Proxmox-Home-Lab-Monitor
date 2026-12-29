@@ -1,0 +1,14 @@
+app:
+  host: 0.0.0.0
+  port: 8080
+  env: development
+
+proxmox:
+  enabled: true
+  url: https://proxmox.example:8006/api2/json
+  token_id: monitor@pam!homelab
+  token_secret: replace-with-proxmox-api-token-secret
+  # Optional: path to the PEM CA certificate that signed the Proxmox TLS cert.
+  # tls_ca_file: /etc/homelab-monitor/proxmox-ca.pem
+  poll_interval: 30s
+  timeout: 10s

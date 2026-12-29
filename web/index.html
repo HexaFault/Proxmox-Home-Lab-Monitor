@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Homelab Monitor</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <header>
+        <div class="container">
+            <h1>Homelab Monitor</h1>
+            <span id="connection-status" class="status-indicator">Connecting...</span>
+        </div>
+    </header>
+
+    <main class="container">
+        <section class="card infrastructure-card">
+            <div class="section-heading">
+                <h2>Infrastructure</h2>
+                <span id="data-update" class="guest-meta">Waiting for Proxmox data</span>
+            </div>
+            <div id="infra-summary" class="infra-summary"></div>
+            <div id="proxmox-content" class="guest-grid">
+                <p>Loading infrastructure data...</p>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>Local time: <span id="server-time">--</span></p>
+    </footer>
+
+    <script src="/js/app.js" defer></script>
+</body>
+</html>
