@@ -14,16 +14,16 @@ dashboard for its VMs and LXC containers.
 4. Run `go run ./cmd/server -config config.yaml`.
 5. Open `http://<server-host>:8080` from a machine that can reach the server.
 
-## Prebuilt Linux amd64 binary
+## Linux amd64 binary
 
-The repository includes a
-[statically linked Linux amd64 executable](https://github.com/HexaFault/Proxmox-Home-Lab-Monitor/raw/refs/heads/main/cmd/server/homelab-monitor)
-built from this source. On Linux amd64, make it executable if needed and run
-it with your local YAML configuration:
+Download the statically linked Linux amd64 executable from the
+[latest GitHub release](https://github.com/HexaFault/Proxmox-Home-Lab-Monitor/releases/latest).
+On Linux amd64, make it executable if needed and run it with your local YAML
+configuration:
 
 ```sh
-chmod +x cmd/server/homelab-monitor
-./cmd/server/homelab-monitor -config config.yaml
+chmod +x homelab-monitor
+./homelab-monitor -config config.yaml
 ```
 
 This binary is not for macOS, Windows, or Linux ARM devices. Build from source

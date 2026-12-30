@@ -4,8 +4,8 @@
 *.crt
 *.key
 /cmd/server/server
+/cmd/server/homelab-monitor
+*.exe
+*.test
 .DS_Store
 .qwen/
-
-# Prebuilt Linux amd64 executable is intentionally included for downloads.
-!/cmd/server/homelab-monitor
