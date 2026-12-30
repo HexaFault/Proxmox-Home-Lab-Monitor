@@ -62,31 +62,33 @@ last updated.
 
 ## Install as a Linux systemd service
 
-After creating and configuring `config.yaml`, run these commands from the
-project root. They install the binary and configuration under `/usr/local/bin`
-and `/etc/homelab-monitor`, then enable the service at boot:
+The installer downloads the published Linux amd64 binary; it does not install
+Go or build from source. Review the script, then run:
 
 ```sh
-go build -o /tmp/homelab-monitor ./cmd/server
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin homelab-monitor
-sudo install -d -o root -g homelab-monitor -m 0750 /etc/homelab-monitor
-sudo install -o root -g root -m 0755 /tmp/homelab-monitor /usr/local/bin/homelab-monitor
-sudo install -o root -g homelab-monitor -m 0640 config.yaml /etc/homelab-monitor/config.yaml
-sudo install -o root -g root -m 0644 homelab-monitor.service /etc/systemd/system/homelab-monitor.service
-sudo systemctl daemon-reload
+curl -fsSLO https://raw.githubusercontent.com/HexaFault/Proxmox-Home-Lab-Monitor/main/install.sh
+less install.sh
+sudo bash install.sh
+rm install.sh
+```
+
+The installer creates `/etc/homelab-monitor/config.yaml` from the example only
+if a config does not already exist. Edit it with your Proxmox URL and API
+token, then start the service:
+
+```sh
+sudoedit /etc/homelab-monitor/config.yaml
 sudo systemctl enable --now homelab-monitor
 ```
 
-If using `proxmox.tls_ca_file`, install the CA certificate at that path too,
-for example:
+For a private Proxmox CA, install its PEM at the path configured by
+`proxmox.tls_ca_file`. Check service health with
+`sudo systemctl status homelab-monitor` and view logs with
+`sudo journalctl -u homelab-monitor -f`.
 
-```sh
-sudo install -o root -g root -m 0644 /path/to/proxmox-ca.pem /etc/homelab-monitor/proxmox-ca.pem
-```
-
-Check service health with `sudo systemctl status homelab-monitor` and view logs
-with `sudo journalctl -u homelab-monitor -f`. After updating the app, rebuild
-and reinstall the binary, then run `sudo systemctl restart homelab-monitor`.
+To install a specific release, pass `--version v0.1.0` to the script. The
+installer supports Linux amd64 with systemd; it does not build or install on
+macOS, Windows, or Linux ARM.
 
 ## API
 
