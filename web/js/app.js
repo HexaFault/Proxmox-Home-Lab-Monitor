@@ -3,6 +3,7 @@ const elements = {
     summary: document.getElementById('infra-summary'),
     guests: document.getElementById('proxmox-content'),
     dataUpdate: document.getElementById('data-update'),
+    updateNotice: document.getElementById('update-notice'),
     serverTime: document.getElementById('server-time')
 };
 
@@ -136,11 +137,69 @@ function renderUnavailable(message) {
     elements.guests.innerHTML = `<p class="offline">${escapeHTML(message)}</p>`;
 }
 
+function renderUpdateStatus(status) {
+    if (!status?.enabled) {
+        elements.updateNotice.hidden = true;
+        return;
+    }
+
+    elements.updateNotice.hidden = false;
+    if (!status.checked) {
+        elements.updateNotice.className = 'update-notice';
+        elements.updateNotice.innerText = 'Checking for updates…';
+        return;
+    }
+
+    if (status.update_available) {
+        elements.updateNotice.className = 'update-notice update-available';
+        elements.updateNotice.innerHTML = `
+            <strong>Update available: ${escapeHTML(status.latest_version)}</strong>
+            <span>Current version: ${escapeHTML(status.current_version)}</span>
+            <a href="${escapeHTML(status.release_url)}" target="_blank" rel="noopener noreferrer">View release and update manually</a>
+        `;
+        return;
+    }
+
+    if (!status.version_known && status.latest_version) {
+        elements.updateNotice.className = 'update-notice';
+        elements.updateNotice.innerHTML = `
+            <strong>Latest stable release: ${escapeHTML(status.latest_version)}</strong>
+            <span>This build does not report a release version.</span>
+            <a href="${escapeHTML(status.release_url)}" target="_blank" rel="noopener noreferrer">View release</a>
+        `;
+        return;
+    }
+
+    if (status.error) {
+        elements.updateNotice.className = 'update-notice';
+        elements.updateNotice.innerText = `Unable to check for updates: ${status.error}`;
+        return;
+    }
+
+    elements.updateNotice.className = 'update-notice';
+    const checkedAt = status.checked_at
+        ? ` · Checked ${new Date(status.checked_at).toLocaleString()}`
+        : '';
+    elements.updateNotice.innerText = `HomeLab Monitor is up to date (${status.current_version})${checkedAt}`;
+}
+
 async function refreshDashboard() {
     clearTimeout(refreshTimer);
     let nextRefreshMs = 10000;
+    const [guestResult, updateResult] = await Promise.allSettled([
+        getJSON('/api/v1/guests'),
+        getJSON('/api/v1/updates')
+    ]);
+
+    if (updateResult.status === 'fulfilled') {
+        renderUpdateStatus(updateResult.value);
+    } else {
+        renderUpdateStatus({ enabled: true, checked: true, error: 'Update status endpoint unavailable' });
+    }
+
     try {
-        const response = await getJSON('/api/v1/guests');
+        if (guestResult.status === 'rejected') throw guestResult.reason;
+        const response = guestResult.value;
         const guests = response.data || [];
         const proxmoxPollMs = Math.max(1000, Number(response.refresh_interval_ms) || nextRefreshMs);
         nextRefreshMs = Math.min(proxmoxPollMs, 10000);

@@ -12,3 +12,8 @@ proxmox:
   # tls_ca_file: /etc/homelab-monitor/proxmox-ca.pem
   poll_interval: 30s
   timeout: 10s
+
+updates:
+  # Only checks for newer stable GitHub releases; never installs them.
+  check_enabled: true
+  check_interval: 12h

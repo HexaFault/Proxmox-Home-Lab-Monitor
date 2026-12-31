@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -12,8 +13,11 @@ import (
 	"github.com/HexaFault/Proxmox-Home-Lab-Monitor/internal/config"
 	"github.com/HexaFault/Proxmox-Home-Lab-Monitor/internal/model"
 	"github.com/HexaFault/Proxmox-Home-Lab-Monitor/internal/storage"
+	"github.com/HexaFault/Proxmox-Home-Lab-Monitor/internal/updatecheck"
 	"github.com/HexaFault/Proxmox-Home-Lab-Monitor/web"
 )
+
+var version = "dev"
 
 func main() {
 	configPath := flag.String("config", "config.yaml", "Path to the YAML configuration file")
@@ -38,6 +42,15 @@ func main() {
 			log.Fatalf("Configure Proxmox collector: %v", err)
 		}
 		registry.Register("proxmox", p, pollInterval)
+	}
+
+	var updateInterval time.Duration
+	if cfg.Updates.CheckEnabled {
+		updateInterval = mustDuration("updates.check_interval", cfg.Updates.CheckInterval)
+	}
+	updateChecker := updatecheck.New(version, updateInterval, cfg.Updates.CheckEnabled)
+	if cfg.Updates.CheckEnabled {
+		go updateChecker.Run(context.Background())
 	}
 
 	mux := http.NewServeMux()
@@ -66,6 +79,9 @@ func main() {
 			"proxmox":          status,
 			"refresh_interval": pollInterval.String(),
 		})
+	})
+	mux.HandleFunc("GET /api/v1/updates", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, updateChecker.Snapshot())
 	})
 
 	static := http.FileServer(http.FS(web.Assets))

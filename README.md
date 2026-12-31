@@ -34,6 +34,14 @@ The server reads configuration only from YAML; it does not load `.env`.
 The dashboard has no user authentication, so expose it only to a trusted
 network.
 
+The dashboard checks GitHub for the latest stable release every 12 hours by
+default and shows a release link when an update is available. It never
+downloads or installs updates automatically. Set `updates.check_enabled:
+false` to disable these checks, or change `updates.check_interval` to adjust
+the cadence. To install an update on a systemd host, download the `install.sh`
+script and run `sudo bash install.sh --version <release-tag>`; the installer
+preserves the existing configuration. Release binaries are Linux amd64 only.
+
 If the Proxmox HTTPS certificate is signed by a private or self-signed CA,
 install that CA certificate as a PEM file readable by the service and set
 `proxmox.tls_ca_file` to its path. For example, copy the Proxmox cluster CA to
@@ -112,7 +120,19 @@ To install a specific release, pass `--version v0.1.0` to the script. The
 installer supports Linux amd64 with systemd; it does not build or install on
 macOS, Windows, or Linux ARM.
 
+When building a release binary from source, embed its release tag so the
+dashboard can compare versions, for example:
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+  -ldflags "-X main.version=v0.1.2" -o homelab-monitor ./cmd/server
+```
+
+Unversioned source builds identify themselves as `dev`, so the dashboard shows
+the latest release without claiming whether that development build is outdated.
+
 ## API
 
 - `GET /api/v1/guests` — VM/LXC inventory and Proxmox collection status.
 - `GET /api/v1/health` — backend and Proxmox status summary.
+- `GET /api/v1/updates` — cached stable-release version check.
