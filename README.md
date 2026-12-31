@@ -86,6 +86,14 @@ For a private Proxmox CA, install its PEM at the path configured by
 `sudo systemctl status homelab-monitor` and view logs with
 `sudo journalctl -u homelab-monitor -f`.
 
+Before every service start or restart, a separate hardened root oneshot service
+repairs `/etc/homelab-monitor` to `root:homelab-monitor` mode `0750`, and sets
+`config.yaml` plus PEM/CRT certificates in that directory to
+`root:homelab-monitor` mode `0640`. Keep the configured Proxmox CA certificate
+in this directory so the service can read it. The pre-start helper refuses
+symlinked config/certificate files; the monitor itself retains its read-only
+filesystem sandbox.
+
 To install a specific release, pass `--version v0.1.0` to the script. The
 installer supports Linux amd64 with systemd; it does not build or install on
 macOS, Windows, or Linux ARM.

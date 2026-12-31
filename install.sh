@@ -77,6 +77,8 @@ TMP_DIR="$(mktemp -d)"
 cleanup() {
     rm -f "$TMP_DIR/homelab-monitor" \
         "$TMP_DIR/homelab-monitor.service" \
+        "$TMP_DIR/homelab-monitor-permissions.service" \
+        "$TMP_DIR/fix-permissions.sh" \
         "$TMP_DIR/config.yaml"
     rmdir "$TMP_DIR"
 }
@@ -87,6 +89,12 @@ curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
 curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
     "https://raw.githubusercontent.com/${REPOSITORY}/main/homelab-monitor.service" \
     -o "$TMP_DIR/homelab-monitor.service"
+curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
+    "https://raw.githubusercontent.com/${REPOSITORY}/main/homelab-monitor-permissions.service" \
+    -o "$TMP_DIR/homelab-monitor-permissions.service"
+curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
+    "https://raw.githubusercontent.com/${REPOSITORY}/main/fix-permissions.sh" \
+    -o "$TMP_DIR/fix-permissions.sh"
 curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
     "https://raw.githubusercontent.com/${REPOSITORY}/main/config.example.yaml" \
     -o "$TMP_DIR/config.yaml"
@@ -110,9 +118,14 @@ if ! id homelab-monitor >/dev/null 2>&1; then
 fi
 
 install -d -o root -g homelab-monitor -m 0750 /etc/homelab-monitor
+install -d -o root -g root -m 0755 /usr/local/libexec/homelab-monitor
 install -o root -g root -m 0755 "$TMP_DIR/homelab-monitor" /usr/local/bin/homelab-monitor
+install -o root -g root -m 0755 "$TMP_DIR/fix-permissions.sh" \
+    /usr/local/libexec/homelab-monitor/fix-permissions.sh
 install -o root -g root -m 0644 "$TMP_DIR/homelab-monitor.service" \
     /etc/systemd/system/homelab-monitor.service
+install -o root -g root -m 0644 "$TMP_DIR/homelab-monitor-permissions.service" \
+    /etc/systemd/system/homelab-monitor-permissions.service
 
 if [[ ! -e /etc/homelab-monitor/config.yaml ]]; then
     install -o root -g homelab-monitor -m 0640 "$TMP_DIR/config.yaml" \
