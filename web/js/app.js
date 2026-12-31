@@ -119,8 +119,9 @@ function renderGuests(guests) {
                 <div class="resource-metrics">
                     ${metric('CPU', Number(guest.cpu_usage || 0) * 100, 100, value => `${value.toFixed(1)}%`)}
                     ${metric('Memory', guest.memory_used, guest.memory_max)}
-                    ${metric('Proxmox disk', guest.disk_used, guest.disk_max)}
-                    ${guest.type === 'qemu' ? rootFilesystemMetric(guest) : ''}
+                    ${guest.type === 'qemu'
+                        ? rootFilesystemMetric(guest)
+                        : metric('Proxmox disk', guest.disk_used, guest.disk_max)}
                 </div>
                 <div class="guest-meta guest-io">
                     Uptime ${formatUptime(guest.uptime)}
