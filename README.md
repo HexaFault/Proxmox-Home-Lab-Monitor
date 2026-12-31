@@ -98,6 +98,12 @@ renewals require updating the pinned certificate. Declining the prompt leaves
 the example values for manual configuration. Existing configuration is never
 replaced.
 
+When rerun on an existing installation, the installer identifies it as an
+upgrade and asks before downloading the selected release (latest by default).
+Answer `y` to install it and automatically restart `homelab-monitor`; answer
+`n` to cancel without downloading or changing anything. Upgrade confirmation
+requires an interactive terminal.
+
 Edit the generated config with your Proxmox API token, then start the service:
 
 ```sh

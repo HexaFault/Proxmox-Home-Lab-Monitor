@@ -9,7 +9,8 @@ usage() {
 Usage: install.sh [--version latest|TAG]
 
 Downloads and installs the published Linux amd64 release and systemd unit.
-It does not build the Go application or start the service before configuration.
+On upgrades, asks for confirmation before downloading and restarts the service
+after installation. Fresh installs are not started before configuration.
 
 Set HOMELAB_MONITOR_VERSION or pass --version to select a release tag.
 EOF
@@ -71,6 +72,33 @@ else
         exit 2
     fi
     RELEASE_URL="https://github.com/${REPOSITORY}/releases/download/${VERSION}"
+fi
+
+IS_UPGRADE=false
+if [[ -e /usr/local/bin/homelab-monitor ||
+    -e /etc/systemd/system/homelab-monitor.service ||
+    -e /usr/lib/systemd/system/homelab-monitor.service ||
+    -e /lib/systemd/system/homelab-monitor.service ]]; then
+    IS_UPGRADE=true
+    if [[ ! -t 0 ]]; then
+        echo "Existing HomeLab Monitor installation detected, but upgrade confirmation requires an interactive terminal." >&2
+        echo "No files were downloaded or changed. Run this installer interactively to confirm the upgrade." >&2
+        exit 1
+    fi
+
+    if [[ "$VERSION" == "latest" ]]; then
+        printf 'Existing HomeLab Monitor installation detected. Download and install the latest release, then restart the service? [y/N] '
+    else
+        printf 'Existing HomeLab Monitor installation detected. Download and install %s, then restart the service? [y/N] ' "$VERSION"
+    fi
+    read -r PROCEED_WITH_UPGRADE
+    case "$PROCEED_WITH_UPGRADE" in
+        y|Y|yes|YES) ;;
+        *)
+            echo "Upgrade cancelled. Nothing was downloaded or changed."
+            exit 0
+            ;;
+    esac
 fi
 
 TMP_DIR="$(mktemp -d)"
@@ -209,7 +237,13 @@ fi
 
 systemctl daemon-reload
 
-cat <<EOF
+if [[ "$IS_UPGRADE" == true ]]; then
+    systemctl restart homelab-monitor
+    echo "HomeLab Monitor upgrade complete; homelab-monitor has been restarted."
+    echo "Check service status with: systemctl status homelab-monitor"
+    echo "View logs with: journalctl -u homelab-monitor -f"
+else
+    cat <<EOF
 HomeLab Monitor ${VERSION} installed.
 
 Edit /etc/homelab-monitor/config.yaml and set your Proxmox URL and API token.
@@ -223,3 +257,4 @@ Check it with:
   systemctl status homelab-monitor
   journalctl -u homelab-monitor -f
 EOF
+fi
