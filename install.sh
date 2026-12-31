@@ -79,7 +79,8 @@ cleanup() {
         "$TMP_DIR/homelab-monitor.service" \
         "$TMP_DIR/homelab-monitor-permissions.service" \
         "$TMP_DIR/fix-permissions.sh" \
-        "$TMP_DIR/config.yaml"
+        "$TMP_DIR/config.yaml" \
+        "$TMP_DIR/proxmox-ca.pem"
     rmdir "$TMP_DIR"
 }
 trap cleanup EXIT
@@ -102,6 +103,10 @@ curl --fail --location --silent --show-error --proto '=https' --tlsv1.2 \
 if [[ ! -s "$TMP_DIR/homelab-monitor" ]]; then
     echo "Downloaded release binary is empty." >&2
     exit 1
+fi
+
+if [[ -e /etc/homelab-monitor/config.yaml ]]; then
+    echo "Keeping existing /etc/homelab-monitor/config.yaml"
 fi
 
 if ! command -v groupadd >/dev/null 2>&1 || ! command -v getent >/dev/null 2>&1; then
@@ -128,10 +133,78 @@ install -o root -g root -m 0644 "$TMP_DIR/homelab-monitor-permissions.service" \
     /etc/systemd/system/homelab-monitor-permissions.service
 
 if [[ ! -e /etc/homelab-monitor/config.yaml ]]; then
+    if [[ -t 0 ]]; then
+        printf 'Fetch and trust the Proxmox HTTPS certificate during setup? [y/N] '
+        read -r FETCH_CERT
+        case "$FETCH_CERT" in
+            y|Y|yes|YES)
+                if ! command -v openssl >/dev/null 2>&1; then
+                    echo "OpenSSL is required to fetch the Proxmox certificate." >&2
+                    exit 1
+                fi
+                if ! command -v timeout >/dev/null 2>&1; then
+                    echo "The timeout command is required for a bounded certificate fetch." >&2
+                    exit 1
+                fi
+
+                read -r -p "Proxmox server IP or hostname: " PROXMOX_HOST
+                if [[ ! "$PROXMOX_HOST" =~ ^[A-Za-z0-9.-]+$ || "$PROXMOX_HOST" == .* || "$PROXMOX_HOST" == *..* ]]; then
+                    echo "Enter a valid IP address or DNS hostname." >&2
+                    exit 1
+                fi
+                read -r -p "Proxmox HTTPS port [8006]: " PROXMOX_PORT
+                PROXMOX_PORT="${PROXMOX_PORT:-8006}"
+                if [[ ! "$PROXMOX_PORT" =~ ^[0-9]+$ ]] || ((PROXMOX_PORT < 1 || PROXMOX_PORT > 65535)); then
+                    echo "Port must be a number from 1 to 65535." >&2
+                    exit 1
+                fi
+
+                if ! timeout 15s openssl s_client \
+                    -connect "${PROXMOX_HOST}:${PROXMOX_PORT}" \
+                    -servername "$PROXMOX_HOST" \
+                    -showcerts \
+                    </dev/null 2>/dev/null |
+                    openssl x509 -outform PEM > "$TMP_DIR/proxmox-ca.pem"; then
+                    echo "Could not retrieve a TLS certificate from ${PROXMOX_HOST}:${PROXMOX_PORT}." >&2
+                    exit 1
+                fi
+                if [[ ! -s "$TMP_DIR/proxmox-ca.pem" ]]; then
+                    echo "The Proxmox server did not provide a readable TLS certificate." >&2
+                    exit 1
+                fi
+
+                CERT_FINGERPRINT="$(openssl x509 -in "$TMP_DIR/proxmox-ca.pem" -noout -fingerprint -sha256 |
+                    sed 's/^[^=]*=//; s/://g')"
+                echo
+                echo "Proxmox certificate SHA-256 fingerprint:"
+                echo "$CERT_FINGERPRINT"
+                echo "Compare this fingerprint with a trusted source before accepting it."
+                read -r -p "Type TRUST to trust and pin this certificate: " TRUST_CERT
+                if [[ "$TRUST_CERT" != "TRUST" ]]; then
+                    echo "Certificate was not trusted; installation cancelled." >&2
+                    exit 1
+                fi
+
+                sed -i \
+                    "s|^  url: https://proxmox.example:8006/api2/json$|  url: https://${PROXMOX_HOST}:${PROXMOX_PORT}/api2/json|" \
+                    "$TMP_DIR/config.yaml"
+                sed -i \
+                    's|^  # tls_ca_file: /etc/homelab-monitor/proxmox-ca.pem$|  tls_ca_file: /etc/homelab-monitor/proxmox-ca.pem|' \
+                    "$TMP_DIR/config.yaml"
+                install -o root -g homelab-monitor -m 0640 "$TMP_DIR/proxmox-ca.pem" \
+                    /etc/homelab-monitor/proxmox-ca.pem
+                echo "Pinned Proxmox server certificate at /etc/homelab-monitor/proxmox-ca.pem"
+                ;;
+            *)
+                echo "Skipping certificate fetch; configure Proxmox URL and TLS trust in the YAML file."
+                ;;
+        esac
+    else
+        echo "No interactive terminal; skipping optional Proxmox certificate fetch."
+    fi
+
     install -o root -g homelab-monitor -m 0640 "$TMP_DIR/config.yaml" \
         /etc/homelab-monitor/config.yaml
-else
-    echo "Keeping existing /etc/homelab-monitor/config.yaml"
 fi
 
 systemctl daemon-reload

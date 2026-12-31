@@ -73,8 +73,19 @@ rm install.sh
 ```
 
 The installer creates `/etc/homelab-monitor/config.yaml` from the example only
-if a config does not already exist. Edit it with your Proxmox URL and API
-token, then start the service:
+if a config does not already exist. During an interactive first install, it
+can optionally fetch the Proxmox TLS certificate. Enter the Proxmox server IP
+or hostname and HTTPS port (default `8006`); the installer displays the
+certificate SHA-256 fingerprint and asks you to type `TRUST` to accept it.
+Compare the fingerprint with a trusted source first. The fetched server
+certificate is pinned in the config directory and the Proxmox URL is set to
+the entered address. Use a hostname matching the certificate if its SAN does
+not include the server's IP address. This is trust-on-first-use: certificate
+renewals require updating the pinned certificate. Declining the prompt leaves
+the example values for manual configuration. Existing configuration is never
+replaced.
+
+Edit the generated config with your Proxmox API token, then start the service:
 
 ```sh
 sudoedit /etc/homelab-monitor/config.yaml
