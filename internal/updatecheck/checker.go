@@ -16,6 +16,7 @@ import (
 
 const latestReleaseURL = "https://api.github.com/repos/HexaFault/Proxmox-Home-Lab-Monitor/releases/latest"
 const requestTimeout = 8 * time.Second
+const retryInterval = 5 * time.Minute
 
 var stableVersionPattern = regexp.MustCompile(`^v?([0-9]+)\.([0-9]+)\.([0-9]+)$`)
 
@@ -34,6 +35,7 @@ type Snapshot struct {
 type Checker struct {
 	currentVersion string
 	interval       time.Duration
+	retryInterval  time.Duration
 	client         *http.Client
 	latestURL      string
 	mu             sync.RWMutex
@@ -48,6 +50,7 @@ func New(currentVersion string, interval time.Duration, enabled bool) *Checker {
 	return &Checker{
 		currentVersion: currentVersion,
 		interval:       interval,
+		retryInterval:  retryInterval,
 		client:         &http.Client{Timeout: requestTimeout},
 		latestURL:      latestReleaseURL,
 		snapshot: Snapshot{
@@ -63,15 +66,18 @@ func (c *Checker) Run(ctx context.Context) {
 		return
 	}
 
-	ticker := time.NewTicker(c.interval)
-	defer ticker.Stop()
-	c.check(ctx)
+	timer := time.NewTimer(0)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			c.check(ctx)
+		case <-timer.C:
+			nextInterval := c.interval
+			if !c.check(ctx) {
+				nextInterval = c.retryInterval
+			}
+			timer.Reset(nextInterval)
 		}
 	}
 }
@@ -82,14 +88,14 @@ func (c *Checker) Snapshot() Snapshot {
 	return c.snapshot
 }
 
-func (c *Checker) check(ctx context.Context) {
+func (c *Checker) check(ctx context.Context) bool {
 	requestCtx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, c.latestURL, nil)
 	if err != nil {
 		c.setError(err)
-		return
+		return false
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "homelab-monitor-update-check")
@@ -97,12 +103,12 @@ func (c *Checker) check(ctx context.Context) {
 	resp, err := c.client.Do(req)
 	if err != nil {
 		c.setError(err)
-		return
+		return false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		c.setError(fmt.Errorf("GitHub release API returned HTTP %d", resp.StatusCode))
-		return
+		return false
 	}
 
 	var release struct {
@@ -111,18 +117,18 @@ func (c *Checker) check(ctx context.Context) {
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&release); err != nil {
 		c.setError(fmt.Errorf("decode GitHub release response: %w", err))
-		return
+		return false
 	}
 	latestVersion, err := parseVersion(release.TagName)
 	if err != nil {
 		c.setError(fmt.Errorf("GitHub returned an unsupported release tag %q", release.TagName))
-		return
+		return false
 	}
 	releaseURL, err := url.Parse(release.HTMLURL)
 	if err != nil || releaseURL.Scheme != "https" || releaseURL.Host != "github.com" ||
 		!strings.HasPrefix(releaseURL.Path, "/HexaFault/Proxmox-Home-Lab-Monitor/releases/") {
 		c.setError(fmt.Errorf("GitHub returned an invalid release URL"))
-		return
+		return false
 	}
 
 	c.mu.Lock()
@@ -135,6 +141,7 @@ func (c *Checker) check(ctx context.Context) {
 	c.snapshot.ReleaseURL = release.HTMLURL
 	c.snapshot.Error = ""
 	c.snapshot.UpdateAvailable = currentErr == nil && compare(latestVersion, currentVersion) > 0
+	return true
 }
 
 func (c *Checker) setError(err error) {

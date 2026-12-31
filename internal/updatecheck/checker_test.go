@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -85,4 +86,45 @@ func TestDevelopmentBuildCannotClaimUpdateAvailable(t *testing.T) {
 	if snapshot.VersionKnown || snapshot.UpdateAvailable || snapshot.LatestVersion != "v0.2.0" {
 		t.Fatalf("unexpected dev-build update snapshot: %+v", snapshot)
 	}
+}
+
+func TestRunRetriesAfterFailureAndClearsErrorOnRecovery(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintln(w, `{"tag_name":"v0.2.0","html_url":"https://github.com/HexaFault/Proxmox-Home-Lab-Monitor/releases/tag/v0.2.0"}`)
+	}))
+	defer server.Close()
+
+	checker := New("v0.1.1", time.Hour, true)
+	checker.client = server.Client()
+	checker.latestURL = server.URL
+	checker.retryInterval = 10 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		checker.Run(ctx)
+	}()
+
+	deadline := time.Now().Add(time.Second)
+	for {
+		snapshot := checker.Snapshot()
+		if requests.Load() >= 2 && snapshot.Error == "" && snapshot.UpdateAvailable {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatalf("checker did not recover from failed request: snapshot=%+v requests=%d", snapshot, requests.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	cancel()
+	<-done
 }

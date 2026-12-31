@@ -38,9 +38,11 @@ The dashboard checks GitHub for the latest stable release every 12 hours by
 default and shows a release link when an update is available. It never
 downloads or installs updates automatically. Set `updates.check_enabled:
 false` to disable these checks, or change `updates.check_interval` to adjust
-the cadence. To install an update on a systemd host, download the `install.sh`
-script and run `sudo bash install.sh --version <release-tag>`; the installer
-preserves the existing configuration. Release binaries are Linux amd64 only.
+the normal cadence; after a failed check it retries every five minutes until
+the check succeeds. To install an update on a systemd host, download the
+`install.sh` script and run `sudo bash install.sh --version <release-tag>`;
+the installer preserves the existing configuration. Release binaries are
+Linux amd64 only.
 
 If the Proxmox HTTPS certificate is signed by a private or self-signed CA,
 install that CA certificate as a PEM file readable by the service and set
