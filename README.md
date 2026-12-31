@@ -53,12 +53,15 @@ the CA that signed the Proxmox API certificate. An HTTP 401/403 means the API
 token or its Proxmox permissions need attention.
 
 The dashboard uses Proxmox's cluster resources API to show VM/LXC state, node,
-CPU, memory, disk, uptime, and available disk/network I/O counters. These are
-infrastructure metrics reported by Proxmox, not application or operating
-system health checks inside each guest. I/O counters are cumulative values
-reported by Proxmox. The backend polls on the configured Proxmox interval;
-the browser refreshes at least every 10 seconds and shows when the data was
-last updated.
+CPU, memory, Proxmox disk metrics, uptime, and available cumulative disk/network
+I/O counters. For running QEMU VMs, it also queries QEMU Guest Agent and shows
+the root filesystem (`/`) used and total capacity. Only the exact `/`
+mountpoint is displayed, excluding snap mounts and other virtual filesystems.
+This needs a running Guest Agent and the `VM.GuestAgent.Audit` permission on
+the VM; LXC containers do not expose this QEMU Guest Agent metric. These are
+infrastructure metrics, not application health checks. The backend polls on
+the configured Proxmox interval; the browser refreshes at least every 10
+seconds and shows when the data was last updated.
 
 ## Install as a Linux systemd service
 

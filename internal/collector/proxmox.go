@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,11 @@ type ProxmoxCollector struct {
 	lastData     model.ProviderData
 	status       model.Status
 }
+
+const (
+	guestAgentRequestTimeout = 3 * time.Second
+	guestAgentMaxConcurrency = 8
+)
 
 func (p *ProxmoxCollector) Configure(enabled bool, urlStr, token, tlsCAFile string, pollInterval, timeout time.Duration) error {
 	p.enabled = enabled
@@ -141,6 +147,33 @@ func (p *ProxmoxCollector) Collect(ctx context.Context) (model.ProviderData, err
 		})
 	}
 
+	var guestAgentWaitGroup sync.WaitGroup
+	guestAgentSlots := make(chan struct{}, guestAgentMaxConcurrency)
+	for i := range guests {
+		if guests[i].Type != "qemu" || guests[i].Status != "running" {
+			continue
+		}
+		guestAgentWaitGroup.Add(1)
+		go func(index int) {
+			defer guestAgentWaitGroup.Done()
+			select {
+			case guestAgentSlots <- struct{}{}:
+				defer func() { <-guestAgentSlots }()
+			case <-ctx.Done():
+				guests[index].RootFilesystemError = "Collection canceled"
+				return
+			}
+
+			filesystem, err := p.collectRootFilesystem(ctx, guests[index].Node, guests[index].VMID)
+			if err != nil {
+				guests[index].RootFilesystemError = err.Error()
+				return
+			}
+			guests[index].RootFilesystem = filesystem
+		}(i)
+	}
+	guestAgentWaitGroup.Wait()
+
 	now := time.Now()
 	status := model.Status{IsOnline: true, LastSuccessful: now, CurrentInterval: p.pollInterval}
 	data := model.ProviderData{ProviderName: "Proxmox", Status: status, Data: guests}
@@ -149,6 +182,68 @@ func (p *ProxmoxCollector) Collect(ctx context.Context) (model.ProviderData, err
 	p.status = status
 	p.mu.Unlock()
 	return data, nil
+}
+
+func (p *ProxmoxCollector) collectRootFilesystem(ctx context.Context, node string, vmid int) (*model.FilesystemUsage, error) {
+	endpoint, err := url.Parse(p.url + "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/agent/get-fsinfo")
+	if err != nil {
+		return nil, fmt.Errorf("invalid guest-agent endpoint: %w", err)
+	}
+
+	requestCtx, cancel := context.WithTimeout(ctx, guestAgentRequestTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("create guest-agent request: %w", err)
+	}
+	if p.token != "" {
+		token := p.token
+		if !strings.HasPrefix(token, "PVEAPIToken=") {
+			token = "PVEAPIToken=" + token
+		}
+		req.Header.Set("Authorization", token)
+	}
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("collection canceled")
+		}
+		if requestCtx.Err() == context.DeadlineExceeded {
+			return nil, fmt.Errorf("guest-agent request timed out")
+		}
+		return nil, fmt.Errorf("guest-agent request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("guest-agent API returned HTTP %d", resp.StatusCode)
+	}
+
+	var result struct {
+		Data struct {
+			Filesystems []struct {
+				Mountpoint string `json:"mountpoint"`
+				TotalBytes int64  `json:"total-bytes"`
+				UsedBytes  int64  `json:"used-bytes"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("invalid guest-agent filesystem response: %w", err)
+	}
+	for _, filesystem := range result.Data.Filesystems {
+		if filesystem.Mountpoint != "/" {
+			continue
+		}
+		if filesystem.TotalBytes <= 0 || filesystem.UsedBytes < 0 {
+			return nil, fmt.Errorf("guest agent returned invalid root filesystem capacity")
+		}
+		return &model.FilesystemUsage{
+			UsedBytes:  filesystem.UsedBytes,
+			TotalBytes: filesystem.TotalBytes,
+		}, nil
+	}
+	return nil, fmt.Errorf("guest agent did not report the root filesystem")
 }
 
 func (p *ProxmoxCollector) GetStatus() model.Status {

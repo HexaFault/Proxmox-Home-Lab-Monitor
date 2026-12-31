@@ -57,6 +57,30 @@ function metric(label, used, total, formatValue = formatBytes) {
     `;
 }
 
+function rootFilesystemMetric(guest) {
+    if (guest.root_filesystem) {
+        return metric(
+            'Root filesystem (/)',
+            guest.root_filesystem.used_bytes,
+            guest.root_filesystem.total_bytes
+        );
+    }
+
+    let message = guest.root_filesystem_error;
+    if (!message && guest.status !== 'running') {
+        message = 'Available while the VM is running with QEMU Guest Agent';
+    } else if (!message) {
+        message = 'Guest Agent did not report the root filesystem';
+    }
+
+    return `
+        <div class="resource-metric">
+            <div class="metric-heading"><span>Root filesystem (/)</span><span>Unavailable</span></div>
+            <div class="metric-detail">${escapeHTML(message)}</div>
+        </div>
+    `;
+}
+
 function updateConnection(isOnline, message) {
     elements.status.innerText = isOnline ? 'Proxmox connected' : message || 'Proxmox unavailable';
     elements.status.className = `status-indicator ${isOnline ? 'online' : 'offline'}`;
@@ -94,7 +118,8 @@ function renderGuests(guests) {
                 <div class="resource-metrics">
                     ${metric('CPU', Number(guest.cpu_usage || 0) * 100, 100, value => `${value.toFixed(1)}%`)}
                     ${metric('Memory', guest.memory_used, guest.memory_max)}
-                    ${metric('Disk', guest.disk_used, guest.disk_max)}
+                    ${metric('Proxmox disk', guest.disk_used, guest.disk_max)}
+                    ${guest.type === 'qemu' ? rootFilesystemMetric(guest) : ''}
                 </div>
                 <div class="guest-meta guest-io">
                     Uptime ${formatUptime(guest.uptime)}
